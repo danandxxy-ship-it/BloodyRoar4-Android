@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- a claw mark: three slashes -->
+    <path android:fillColor="#FFE8E0D0" android:pathData="M38,30 L46,30 L36,78 L30,78 Z"/>
+    <path android:fillColor="#FFE8E0D0" android:pathData="M52,26 L60,26 L50,82 L44,82 Z"/>
+    <path android:fillColor="#FFE8E0D0" android:pathData="M66,30 L74,30 L64,78 L58,78 Z"/>
+</vector>

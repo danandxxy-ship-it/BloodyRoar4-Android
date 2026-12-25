@@ -1,0 +1,33 @@
+diff --git a/src/platforms/rcore_android.c b/src/platforms/rcore_android.c
+index 85ce82a3..ec30c99f 100644
+--- a/src/platforms/rcore_android.c
++++ b/src/platforms/rcore_android.c
+@@ -1137,6 +1137,7 @@ static int32_t AndroidInputCallback(struct android_app *app, AInputEvent *event)
+             ((source & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD))
+         {
+             // For now we'll assume a single gamepad which we "detect" on its input event
++            if (!CORE.Input.Gamepad.ready[0]) { CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_LEFT_TRIGGER] = -1.0f; CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f; }
+             CORE.Input.Gamepad.ready[0] = true;
+ 
+             CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_LEFT_X] = AMotionEvent_getAxisValue(
+@@ -1149,8 +1150,12 @@ static int32_t AndroidInputCallback(struct android_app *app, AInputEvent *event)
+                     event, AMOTION_EVENT_AXIS_RZ, 0);
+             CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_LEFT_TRIGGER] = AMotionEvent_getAxisValue(
+                     event, AMOTION_EVENT_AXIS_BRAKE, 0)*2.0f - 1.0f;
++            float ltrigger = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_LTRIGGER, 0)*2.0f - 1.0f; // some pads report these instead
++            if (ltrigger > CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_LEFT_TRIGGER]) CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_LEFT_TRIGGER] = ltrigger;
+             CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_RIGHT_TRIGGER] = AMotionEvent_getAxisValue(
+                     event, AMOTION_EVENT_AXIS_GAS, 0)*2.0f - 1.0f;
++            float rtrigger = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_RTRIGGER, 0)*2.0f - 1.0f;
++            if (rtrigger > CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_RIGHT_TRIGGER]) CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_RIGHT_TRIGGER] = rtrigger;
+ 
+             // dpad is reported as an axis on android
+             float dpadX = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_X, 0);
+@@ -1201,6 +1206,7 @@ static int32_t AndroidInputCallback(struct android_app *app, AInputEvent *event)
+             ((source & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD))
+         {
+             // For now we'll assume a single gamepad which we "detect" on its input event
++            if (!CORE.Input.Gamepad.ready[0]) { CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_LEFT_TRIGGER] = -1.0f; CORE.Input.Gamepad.axisState[0][GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f; }
+             CORE.Input.Gamepad.ready[0] = true;
+ 
+             GamepadButton button = AndroidTranslateGamepadButton(keycode);

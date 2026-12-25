@@ -1,0 +1,9 @@
+* text=auto
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+gradlew text eol=lf
+*.sh text eol=lf
+*.patch text eol=lf
+*.png binary
+*.jar binary
+*.ttf binary

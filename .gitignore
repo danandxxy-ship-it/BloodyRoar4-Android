@@ -1,0 +1,21 @@
+# do jogo (gerado a partir da sua cópia): nunca publicar
+/game/iso/
+/game/output/
+/game/config/config.local.toml
+*.iso
+/PS2Recomp/ps2xRuntime/src/runner/*
+!/PS2Recomp/ps2xRuntime/src/runner/register_functions.cpp
+/PS2Recomp/ps2xRuntime/include/ps2_recompiled_*.h
+/android/app/src/main/jniLibs/
+# compilação
+/deps/
+/out/
+/logs/
+/PS2Recomp/out/
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.keystore
+*.jks

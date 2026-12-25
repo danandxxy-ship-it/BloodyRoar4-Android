@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBA Street V3</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0b0d; --fg: #e8e6e3; --dim: #8b8a88; --accent: #e8792b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  main { height: 100%; display: grid; grid-template-rows: 1fr auto; }
+  #stage { position: relative; display: grid; place-items: center; overflow: hidden; }
+  #canvas { width: min(100vw, calc((100vh - 40px) * 4 / 3)); aspect-ratio: 4 / 3; background: #000; outline: none; }
+  /* Fullscreen: the whole screen; the game keeps 4:3 inside (black bars) */
+  #stage:fullscreen { background: #000; }
+  #stage:fullscreen #canvas { width: 100vw; height: 100vh; aspect-ratio: auto; }
+  #status { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; text-align: center; }
+  #status[hidden] { display: none; }
+  #status b { display: block; font-size: 18px; margin-bottom: 6px; }
+  #play { pointer-events: auto; margin-top: 18px; font: 600 16px system-ui, sans-serif; color: #111; background: var(--accent);
+          border: 0; border-radius: 6px; padding: 10px 28px; cursor: pointer; }
+  #settings { pointer-events: auto; margin: 16px auto 0; display: grid; grid-template-columns: auto auto; gap: 8px 12px;
+              align-items: center; text-align: left; font-size: 13px; color: var(--dim); width: max-content; max-width: calc(100vw - 32px); }
+  #settings select { font: 13px system-ui, sans-serif; color: var(--fg); background: #1a1a1d; border: 1px solid #333; border-radius: 4px; padding: 4px 6px; }
+  #bar { width: 260px; height: 4px; background: #222; border-radius: 2px; overflow: hidden; margin: 10px auto 0; }
+  #bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  footer { display: flex; gap: 16px; align-items: center; padding: 8px 16px; color: var(--dim); font-size: 12px; }
+  footer button { background: none; border: 1px solid #333; color: var(--fg); border-radius: 4px; padding: 3px 8px; cursor: pointer; }
+  #log { display: none; position: fixed; right: 0; bottom: 36px; width: min(640px, 100vw); height: 40vh; overflow: auto;
+         background: rgba(0,0,0,.85); color: #bdbdbd; font: 11px/1.35 ui-monospace, monospace; padding: 8px; white-space: pre-wrap; }
+  #log.open { display: block; }
+</style>
+</head>
+<body>
+<main>
+  <div id="stage">
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <div id="status"><div><b id="statusTitle">Cargando…</b><span id="statusText">Descargando el juego (solo la primera vez)</span><div id="bar"><i></i></div>
+      <button id="play">▶ Jugar</button>
+      <div id="settings">
+        <label for="optScale">Resolución</label>
+        <select id="optScale">
+          <option value="auto">Automática</option>
+          <option value="1">1x · nativa PS2 (más rápida)</option>
+          <option value="2">2x · 1280×896</option>
+          <option value="3">3x · 1920×1344</option>
+          <option value="4">4x · 2560×1792</option>
+        </select>
+        <label for="optFsr">Escalado</label>
+        <select id="optFsr">
+          <option value="1">FSR 1 (más nítido)</option>
+          <option value="0">Normal (bilineal)</option>
+        </select>
+        <label for="optFps">Imagen</label>
+        <select id="optFps">
+          <option value="auto">60 fps</option>
+          <option value="30">30 fps (menos trabajo gráfico; el juego sigue a 60)</option>
+        </select>
+        <label for="optHd">Texturas HD</label>
+        <select id="optHd"><option value="1">Sí</option><option value="0">No (menos memoria y datos)</option></select>
+        <label for="optAudio">Sonido</label>
+        <select id="optAudio">
+          <option value="auto">Automático</option>
+          <option value="stable">Estable (más búfer, para teléfonos)</option>
+          <option value="normal">Normal</option>
+          <option value="low">Baja latencia (PC rápido)</option>
+        </select>
+        <label for="optOnline">Online</label>
+        <select id="optOnline"><option value="1">Sí</option><option value="0">No</option></select>
+      </div></div></div>
+  </div>
+  <footer>
+    <span>Flechas/WASD · Z X C V · Q E 1 3 · Enter = START · mando compatible</span>
+    <span id="fps"></span>
+    <button id="sound" hidden>Activar sonido</button>
+    <span style="flex:1"></span>
+    <button id="full">Pantalla completa</button>
+    <button id="diagBtn">Enviar diagnóstico</button>
+    <button id="logBtn">Log</button>
+  </footer>
+</main>
+<pre id="log"></pre>
+<script>
+  const log = document.getElementById('log');
+  const statusBox = document.getElementById('status');
+  const statusTitle = document.getElementById('statusTitle');
+  const statusText = document.getElementById('statusText');
+  const bar = document.querySelector('#bar i');
+  const fps = document.getElementById('fps');
+  const lines = [];
+  const maxLines = new URLSearchParams(location.search).has('debug') ? 400000 : 2000;
+  function append(text) {
+    text = text.replace(/\[MC\][^\[]*/g, ''); // memory card chatter (several lines per frame)
+    if (!text.trim()) return;
+    lines.push(text);
+    if (lines.length > maxLines) lines.splice(0, maxLines / 4);
+    if (log.classList.contains('open')) { log.textContent = lines.join('\n'); log.scrollTop = log.scrollHeight; }
+    const m = /\[webgs\] ([\d.]+) game fps/.exec(text);
+    if (m) fps.textContent = m[1] + ' fps';
+    if (text.includes('[webgs] live GS stream connected')) statusBox.hidden = true;
+  }
+  // Sends this session's statistics (frame times, sound, disc waits) and the device's details to
+  // the server, only when the player presses the button, to find what slows a given device down.
+  const diagBtn = document.getElementById('diagBtn');
+  diagBtn.onclick = async () => {
+    let gpu = '?';
+    try {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    } catch (e) {}
+    const report = [
+      'url: ' + location.href, 'agent: ' + navigator.userAgent, 'gpu: ' + gpu,
+      `cores: ${navigator.hardwareConcurrency} memory: ${navigator.deviceMemory || '?'} GB screen: ${screen.width}x${screen.height} @${devicePixelRatio}`,
+      'audio: ' + (typeof audioContext !== 'undefined' && audioContext ? `${audioContext.state} base latency ${audioContext.baseLatency} output latency ${audioContext.outputLatency}` : 'none'),
+      '', ...lines.slice(-3000)].join('\n');
+    diagBtn.disabled = true; diagBtn.textContent = 'Enviando…';
+    try {
+      const response = await fetch('diag', { method: 'POST', body: report });
+      diagBtn.textContent = response.ok ? 'Enviado ✓' : 'Error al enviar';
+    } catch (e) { diagBtn.textContent = 'Error al enviar'; }
+    setTimeout(() => { diagBtn.disabled = false; diagBtn.textContent = 'Enviar diagnóstico'; }, 4000);
+  };
+  document.getElementById('logBtn').onclick = () => { log.classList.toggle('open'); log.textContent = lines.join('\n'); };
+  document.getElementById('full').onclick = () => document.getElementById('stage').requestFullscreen?.();
+  if (!crossOriginIsolated) {
+    statusTitle.textContent = 'El navegador no permite hilos aquí';
+    statusText.textContent = 'La página necesita las cabeceras COOP/COEP del servidor.';
+  }
+  let audioContext = null;
+  const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    print: append,
+    printErr: append,
+    setStatus: (text) => {
+      const m = /\((\d+(\.\d+)?)\/(\d+)\)/.exec(text);
+      if (m) bar.style.width = (100 * m[1] / m[3]).toFixed(1) + '%';
+    },
+    onAbort: (what) => { statusBox.hidden = false; statusTitle.textContent = 'Se detuvo'; statusText.textContent = String(what); },
+    monitorRunDependencies: (left) => { if (!left) { statusText.textContent = 'Arrancando el juego…'; bar.style.width = '100%'; } },
+    // The game starts on the "Jugar" click: browsers only allow sound after one, and this way the
+    // sound is there from the first video. The download goes on meanwhile.
+    preRun: [() => Module.addRunDependency('play-click'), () => {
+      // Diagnostics: ?env=NAME=value sets an environment variable of the game code
+      for (const kv of new URLSearchParams(location.search).getAll('env')) {
+        const i = kv.indexOf('=');
+        if (i > 0 && typeof ENV == 'object') ENV[kv.slice(0, i)] = kv.slice(i + 1);
+      }
+    }],
+  };
+  // Settings on the start screen: kept in this browser, handed to the game as page parameters
+  // (?scale, ?fsr, ?hd, ?audio, ?online), which a link can also set.
+  const settingNames = { scale: 'optScale', fsr: 'optFsr', fps: 'optFps', hd: 'optHd', audio: 'optAudio', online: 'optOnline' };
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('ps2x-settings') || '{}'); } catch (e) { return {}; } })();
+  const params = new URLSearchParams(location.search);
+  for (const [name, id] of Object.entries(settingNames)) {
+    const value = params.get(name) ?? saved[name];
+    const select = document.getElementById(id);
+    if (value !== undefined && [...select.options].some((o) => o.value === value)) select.value = value;
+  }
+  function applySettings() {
+    const chosen = {};
+    for (const [name, id] of Object.entries(settingNames)) {
+      chosen[name] = document.getElementById(id).value;
+      if (chosen[name] === 'auto') params.delete(name); else params.set(name, chosen[name]);
+    }
+    try { localStorage.setItem('ps2x-settings', JSON.stringify(chosen)); } catch (e) {}
+    history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : ''));
+  }
+  const audioMode = () => { const m = new URLSearchParams(location.search).get('audio'); return m && m !== 'auto' ? m : (isMobile ? 'stable' : 'normal'); };
+  const playButton = document.getElementById('play');
+  playButton.onclick = () => {
+    applySettings();
+    document.getElementById('settings').remove();
+    playButton.remove();
+    // Stable sound (phones): larger output buffers ('playback'), fewer glitches when the CPU is busy
+    audioContext = new AudioContext({ sampleRate: 48000, latencyHint: audioMode() === 'stable' ? 'playback' : 'interactive' });
+    audioContext.resume();
+    document.getElementById('canvas').focus();
+    Module.removeRunDependency('play-click');
+  };
+  document.getElementById('canvas').focus();
+
+  // Sound: the game writes 48 kHz stereo into a ring buffer in its (shared) memory and this
+  // worklet plays it from there. Browsers only start audio after a click or a key press.
+  const audioWorklet = `
+    class Ps2xOutput extends AudioWorkletProcessor {
+      constructor(options) {
+        super();
+        const o = options.processorOptions;
+        this.ring = new Int16Array(o.buffer, o.ring, o.frames * 2);
+        this.index = new Uint32Array(o.buffer, o.index, 2);
+        this.frames = o.frames;
+        this.waiting = true;
+        this.lastL = this.lastR = 0;
+        this.fadeLeft = 0; this.fadeFrom = 0; this.fadeIn = 128;
+        this.underruns = this.skips = this.blocks = 0;
+        this.frac = 0;
+        // Frames kept queued: ~50 ms (phones ~100 ms), growing after each underrun up to 150 ms
+        // (phones 200 ms), whose threads get descheduled more often
+        // [starting target, largest target] in frames (48 kHz); stable rides out ~1/3 s hiccups
+        const sizes = { low: [1600, 4800], normal: [2400, 7200], stable: [6000, 16000] }[o.mode] || [2400, 7200];
+        this.target = sizes[0];
+        this.maxTarget = sizes[1];
+        this.level = this.target;
+        this.capture = null;
+        this.port.onmessage = (e) => { if (e.data === 'capture') this.capture = []; };
+      }
+      // No allocations in here: the audio thread must never wait for the garbage collector
+      // (on phones its pauses were heard as glitches).
+      left16(pos) { return this.ring[(pos % this.frames) * 2] * (1 / 32768); }
+      right16(pos) { return this.ring[(pos % this.frames) * 2 + 1] * (1 / 32768); }
+      process(inputs, outputs) {
+        const left = outputs[0][0], right = outputs[0][1];
+        const written = Atomics.load(this.index, 0);
+        let read = Atomics.load(this.index, 1);
+        let queued = (written - read) >>> 0;
+        // Far too much queued (the game caught up after a stall): jump ahead, cross-fading from the
+        // old position over 128 samples (a speed-up would be heard as faster, higher sound)
+        if (queued > Math.min(this.frames - 2048, this.target * 2.5)) {
+          this.fadeFrom = read; this.fadeLeft = 128;
+          read = (written - this.target) >>> 0; queued = this.target; this.level = queued; this.skips++;
+        }
+        // Back from a gap as soon as some sound is queued (it fades in), not after a long silence
+        if (this.waiting && queued >= this.target * 0.4) { this.waiting = false; this.fadeIn = 0; }
+        if (!this.waiting && queued < left.length + 2) {
+          // Ran dry: keep a bit more sound queued from now on
+          this.waiting = true; this.underruns++;
+          this.target = Math.min(this.target + 600, this.maxTarget);
+        }
+        // The game's clock and the sound card's differ (the game makes ~48-49 kHz): play slightly
+        // faster or slower, at most 3% (not heard), to keep the target queued
+        this.level += (queued - this.level) * 0.01;
+        const step = 1 + Math.max(-0.03, Math.min(0.03, (this.level - this.target) / this.target * 0.04));
+        for (let i = 0; i < left.length; i++) {
+          if (!this.waiting && ((written - read) >>> 0) > 1) {
+            const next = (read + 1) >>> 0;
+            const l0 = this.left16(read), r0 = this.right16(read);
+            let outL = l0 + (this.left16(next) - l0) * this.frac;
+            let outR = r0 + (this.right16(next) - r0) * this.frac;
+            if (this.fadeLeft > 0) { // cross-fade from where it was before a jump
+              const k = this.fadeLeft / 128;
+              outL = outL * (1 - k) + this.left16(this.fadeFrom) * k;
+              outR = outR * (1 - k) + this.right16(this.fadeFrom) * k;
+              this.fadeFrom = (this.fadeFrom + 1) >>> 0; this.fadeLeft--;
+            }
+            if (this.fadeIn < 128) { // back from a gap: fade in instead of a click
+              const g = ++this.fadeIn / 128;
+              outL = this.lastL + (outL - this.lastL) * g; outR = this.lastR + (outR - this.lastR) * g;
+            }
+            this.lastL = outL;
+            this.lastR = outR;
+            this.frac += step;
+            const whole = Math.floor(this.frac);
+            this.frac -= whole;
+            read = (read + whole) >>> 0;
+          } else {
+            this.lastL *= 0.995; this.lastR *= 0.995;
+          }
+          left[i] = this.lastL;
+          right[i] = this.lastR;
+          if (this.capture && !this.waiting) { this.capture.push(this.lastL); if (this.capture.length >= 48000 * 8) { this.port.postMessage({ capture: this.capture }); this.capture = null; } }
+        }
+        Atomics.store(this.index, 1, read);
+        if (++this.blocks % 1500 === 0) {
+          const produced = ((written - (this.lastWritten ?? written)) >>> 0) / (currentTime - (this.lastTime ?? currentTime) || 1);
+          this.lastWritten = written; this.lastTime = currentTime;
+          this.port.postMessage({ underruns: this.underruns, skips: this.skips, queued, step, produced, target: this.target });
+        }
+        return true;
+      }
+    }
+    registerProcessor('ps2x-output', Ps2xOutput);`;
+  async function ps2xStartAudio(buffer, ring, frames, index) {
+    audioContext ??= new AudioContext({ sampleRate: 48000, latencyHint: audioMode() === 'stable' ? 'playback' : 'interactive' });
+    const url = URL.createObjectURL(new Blob([audioWorklet], { type: 'text/javascript' }));
+    await audioContext.audioWorklet.addModule(url);
+    const node = new AudioWorkletNode(audioContext, 'ps2x-output', {
+      numberOfInputs: 0, outputChannelCount: [2],
+      processorOptions: { buffer, ring, frames, index, mode: audioMode() },
+    });
+    node.connect(audioContext.destination);
+    node.port.onmessage = (e) => {
+      if (e.data.capture) { window.ps2xAudioCapture = e.data.capture; return; }
+      append(`[audio] underruns ${e.data.underruns}, skips ${e.data.skips}, queued ${e.data.queued}, rate ${e.data.step.toFixed(4)}, target ${e.data.target}, game makes ${e.data.produced.toFixed(0)} Hz`);
+    };
+    window.ps2xAudioNode = node;
+    if (audioContext.state !== 'running') sound.hidden = false;
+  }
+  const sound = document.getElementById('sound');
+  function resumeAudio() {
+    if (audioContext && audioContext.state !== 'running') audioContext.resume().then(() => { sound.hidden = true; });
+  }
+  for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, resumeAudio, { capture: true });
+  window.addEventListener('gamepadconnected', resumeAudio);
+  sound.onclick = resumeAudio;
+</script>
+<script src="ps2EntryRunner.js"></script>
+</body>
+</html>
